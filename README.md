@@ -19,7 +19,7 @@ bun run start:http    # gateway on http://127.0.0.1:8080
 bun run start:stdio   # local stdio for Cursor / Hermes
 ```
 
-Requires the sibling package at `../product-app/offv3/packages/intentcompiler` (linked via `file:` dependency).
+Requires the sibling package at `../product-app/packages/intentcompiler` (linked via `file:` dependency).
 
 ### Endpoints
 

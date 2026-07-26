@@ -16,7 +16,7 @@
   "dependencies": {
     "@modelcontextprotocol/hono": "^2.0.0-beta.5",
     "@modelcontextprotocol/server": "^2.0.0-beta.5",
-    "@morpheum/intentcompiler": "file:../product-app/offv3/packages/intentcompiler",
+    "@morpheum/intentcompiler": "file:../product-app/packages/intentcompiler",
     "hono": "^4.12.32",
     "zod": "^4.4.3"
   },
