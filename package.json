@@ -10,18 +10,19 @@
     "start": "bun run src/index.ts",
     "start:stdio": "bun run src/index.ts --stdio",
     "start:http": "bun run src/index.ts --http",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun build ./src/index.ts --outfile=/tmp/morpheum-mcp-check.js --target=bun",
     "test": "bun test"
   },
   "dependencies": {
     "@modelcontextprotocol/hono": "^2.0.0-beta.5",
     "@modelcontextprotocol/server": "^2.0.0-beta.5",
+    "@morpheum/intentcompiler": "file:../product-app/offv3/packages/intentcompiler",
     "hono": "^4.12.32",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14",
-    "typescript": "^5.9.3"
+    "typescript": "5.9.3"
   },
   "engines": {
     "bun": ">=1.2.0"

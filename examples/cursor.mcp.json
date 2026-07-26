@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "morpheum": {
+      "command": "bun",
+      "args": ["run", "/ABSOLUTE/PATH/TO/morpheum-mcp/src/index.ts", "--stdio"]
+    }
+  }
+}
