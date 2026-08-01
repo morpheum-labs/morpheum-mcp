@@ -1,12 +1,14 @@
 /**
  * Optional Postgres smoke: bun run scripts/smoke-founding-pg.ts
- * Skips when no DATABASE_URL / cf.yaml.
  */
 import { createHash } from "node:crypto";
 import { resolveDatabaseUrl } from "../src/founding/config.ts";
 import { PostgresFoundingStore } from "../src/founding/store/postgres.ts";
-import { FoundingService } from "../src/founding/service.ts";
+import { FoundingService, setFoundingServiceForTests } from "../src/founding/service.ts";
+import { setFoundingStoreForTests } from "../src/founding/store/index.ts";
 import { challengeMessage } from "../src/founding/ids.ts";
+import { createX402Routes } from "../src/x402/index.ts";
+import { defaultX402Config } from "../src/x402/config.ts";
 
 const url = await resolveDatabaseUrl();
 if (!url) {
@@ -17,6 +19,8 @@ if (!url) {
 const store = new PostgresFoundingStore(url);
 await store.migrate();
 const svc = new FoundingService(store);
+await setFoundingStoreForTests(store);
+setFoundingServiceForTests(svc);
 
 const pk = `pk_smoke_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const reg = await svc.register({
@@ -33,32 +37,51 @@ const verified = await svc.verify({
 });
 if (!verified.ok) throw new Error(`verify failed: ${verified.reason}`);
 
-const free = await svc.freeDiagnostic({ agent_id: reg.agent.id });
-if (!free.ok) throw new Error(`free failed: ${free.reason}`);
-
 const key = `idem_smoke_${crypto.randomUUID()}`;
+const unpaid = await svc.paidQuote({
+  agent_id: reg.agent.id,
+  idempotency_key: key,
+  payer_wallet: "0xsmoke",
+  amount_cents: 25,
+});
+if (unpaid.ok || unpaid.reason !== "payment_required") {
+  throw new Error("expected payment_required");
+}
+
+const x402 = createX402Routes(defaultX402Config());
+const payRes = await x402.pay(
+  new Request("http://local/x402/pay", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      idempotency_key: key,
+      payer: "0xsmoke",
+      amount_cents: 25,
+      attended: "unattended",
+    }),
+  }),
+);
+const payBody = (await payRes.json()) as { ok: boolean; settlement_ref?: string };
+if (!payRes.ok || !payBody.ok) {
+  throw new Error(`x402 pay failed: ${JSON.stringify(payBody)}`);
+}
+
 const paid = await svc.paidQuote({
   agent_id: reg.agent.id,
   idempotency_key: key,
   payer_wallet: "0xsmoke",
-  settle: true,
-  settlement_ref: `ref_${key}`,
-  attended: "unattended",
 });
-if (!paid.ok) throw new Error(`paid failed: ${"reason" in paid ? paid.reason : "?"}`);
-
-const funnel = await store.funnelStats({
-  from: new Date(Date.now() - 86400000),
-  to: new Date(Date.now() + 3600000),
-});
+if (!paid.ok) throw new Error(`paid_quote failed after settle`);
 
 console.error(
   JSON.stringify(
     {
       ok: true,
       agent_id: reg.agent.id,
-      cluster_id: reg.cluster.id,
-      funnel_days: funnel.length,
+      settlement_ref: payBody.settlement_ref,
+      payment_id: paid.payment.id,
+      amount_cents: paid.payment.amount_cents,
+      asset: paid.payment.asset,
     },
     null,
     2,
@@ -66,3 +89,5 @@ console.error(
 );
 
 await store.close();
+setFoundingServiceForTests(null);
+await setFoundingStoreForTests(null);

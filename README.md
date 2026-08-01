@@ -28,7 +28,9 @@ Operational SSOT lives in Postgres (`agents` / `clusters` / `payments` / `agent_
 
 There is no public `place_order` and no MCP submit/execution tools in campaign mode.
 
-**Current scope:** campaign-focused MCP tools + intentcompiler preview path. Founding store uses Postgres when `DATABASE_URL` is set, otherwise in-memory for local tests. x402 settlement is a stub for pilot metering on `paid_quote` only (not a global gate).
+**Current scope:** campaign-focused MCP tools + intentcompiler preview path. Founding store uses Postgres when `DATABASE_URL` is set, otherwise in-memory for local tests.
+
+**Payments (USDC pilot):** `paid_quote` creates a pending charge → `POST /x402/pay` with matching `idempotency_key` / `payer` / `amount_cents` settles in SSOT → retry `paid_quote`. Not on-chain yet; `/x402/pay` is the settlement authority for the pilot (not a global route gate).
 
 ## Campaign mode (Moltbook Phase 1–2)
 

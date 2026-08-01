@@ -1,24 +1,30 @@
-import {
-  type X402Config,
-  recordPayment,
-} from "./config.ts";
+import type { X402Config } from "./config.ts";
+import { getFoundingService } from "../founding/service.ts";
 
-export function createX402Routes(config: X402Config) {
+export type X402PayBody = {
+  /** Required — ties pay to the pending founding payment row. */
+  idempotency_key?: string;
+  /** Payer wallet (must match paid_quote payer_wallet). */
+  payer?: string;
+  /** Amount in USDC cents (preferred). */
+  amount_cents?: number;
+  /** Dollar string alternative, e.g. "0.25" → 25 cents. */
+  amount?: string;
+  attended?: "human" | "unattended" | "unknown";
+  request_id?: string;
+};
+
+/**
+ * POST /x402/pay — settles a pending founding payment in the SSOT store.
+ * Pilot: this endpoint is the settlement authority (no chain yet).
+ * Clients must call paid_quote again after a successful pay.
+ */
+export function createX402Routes(_config: X402Config) {
   return {
-    /**
-     * POST /x402/pay — stub micropayment settlement for paid_quote.
-     * Body: { amount, token?, payer, session_id? }
-     * Campaign mode: not a global gate — founding service settles via store.
-     */
     async pay(request: Request): Promise<Response> {
-      let body: {
-        amount?: string;
-        token?: string;
-        payer?: string;
-        session_id?: string;
-      };
+      let body: X402PayBody;
       try {
-        body = (await request.json()) as typeof body;
+        body = (await request.json()) as X402PayBody;
       } catch {
         return Response.json(
           { error: { code: "INVALID_PARAMS", message: "JSON body required" } },
@@ -26,37 +32,47 @@ export function createX402Routes(config: X402Config) {
         );
       }
 
-      if (!body.amount || !body.payer) {
+      const svc = await getFoundingService();
+      const result = await svc.settleX402Payment({
+        idempotency_key: body.idempotency_key ?? "",
+        payer: body.payer ?? "",
+        amount_cents: body.amount_cents,
+        amount: body.amount,
+        attended: body.attended,
+        request_id: body.request_id,
+      });
+
+      if (!result.ok) {
+        const status =
+          result.reason === "payment_not_found"
+            ? 404
+            : result.reason === "invalid_params"
+              ? 400
+              : 402;
         return Response.json(
           {
+            ok: false,
             error: {
-              code: "INVALID_PARAMS",
-              message: "amount and payer are required",
+              code: result.reason.toUpperCase(),
+              message: result.message,
             },
           },
-          { status: 400 },
+          { status },
         );
       }
-
-      const session_id = body.session_id ?? `pay_${crypto.randomUUID().slice(0, 12)}`;
-      const now = Date.now();
-      recordPayment({
-        session_id,
-        paid_at: new Date(now).toISOString(),
-        amount: body.amount,
-        token: body.token ?? config.default_token,
-        payer: body.payer,
-        expires_at: new Date(now + 60 * 60 * 1000).toISOString(),
-      });
 
       return Response.json({
         ok: true,
         operation: "x402::settle_micropayment",
-        session_id,
-        amount: body.amount,
-        token: body.token ?? config.default_token,
-        settlement_ref: session_id,
-        note: "Pass settlement_ref to paid_quote with settle=true",
+        asset: "USDC",
+        network: result.payment.network,
+        idempotency_key: result.payment.idempotency_key,
+        amount_cents: result.payment.amount_cents,
+        settlement_ref: result.payment.settlement_ref,
+        settled_now: result.settled_now,
+        note: result.settled_now
+          ? "Payment settled in SSOT. Call paid_quote again with the same idempotency_key."
+          : "Already settled — retry paid_quote with the same idempotency_key",
       });
     },
   };

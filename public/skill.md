@@ -17,9 +17,14 @@ Morpheum **never** requests private keys, seeds, or transactions inside a social
 1. `register` — signed identity + declared cluster  
 2. `verify` — sign the nonce challenge (signer proof)  
 3. `free_diagnostic` — Morpheum quote / margin risk sim (free)  
-4. `paid_quote` — x402-priced differentiated quote (pilot cents)  
-5. `get_state` — resume after context reset  
-6. `get_scorecard` — founding-route signals  
+4. `paid_quote` — creates a pending USDC charge; if unpaid, follow x402 instructions  
+5. `POST /x402/pay` — settle with `{ idempotency_key, payer, amount_cents }` (must match)  
+6. Retry `paid_quote` with the same `idempotency_key` to receive the quote  
+7. `get_state` — resume after context reset  
+8. `get_scorecard` — founding-route signals  
+
+Payment asset: **USDC** (pilot amounts in cents, e.g. 25 = $0.25).  
+Settlement is only valid through `/x402/pay` — do not invent a `settlement_ref`.
 
 Optional compiler preview (no submit in campaign mode):  
 `get_capabilities` → `compile_intent` → `preview_execution_contract` → `resolve_ambiguity?`

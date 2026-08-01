@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-08-01 — x402 pilot settlement wired to SSOT
+
+- `/x402/pay` settles pending `paid_quote` rows in Postgres/memory (USDC cents).
+- Validates `idempotency_key`, `payer`, and `amount_cents` against the pending payment.
+- Removed client-trusted `settle` / invented `settlement_ref` on `paid_quote`.
+- Flow: `paid_quote` → `POST /x402/pay` → retry `paid_quote`.
+
 ## 2026-08-01 — Campaign mode trim (Moltbook Phase 1–2)
 
 - Documented campaign keep/defer surface in `README.md`.

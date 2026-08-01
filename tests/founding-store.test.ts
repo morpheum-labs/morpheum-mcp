@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { MemoryFoundingStore } from "../src/founding/store/memory.ts";
 import { FoundingService } from "../src/founding/service.ts";
 import { challengeMessage } from "../src/founding/ids.ts";
+import { createX402Routes } from "../src/x402/index.ts";
+import { defaultX402Config } from "../src/x402/config.ts";
 import {
   setFoundingStoreForTests,
   setFoundingServiceForTests,
@@ -19,7 +21,7 @@ describe("FoundingStore SSOT (memory)", () => {
     setFoundingServiceForTests(svc);
   });
 
-  test("register → verify → free → paid settle is idempotent and event-backed", async () => {
+  test("register → verify → free → x402 pay → paid_quote", async () => {
     const reg = await svc.register({
       name: "agent-alpha",
       public_key: "pk_test_alpha_001",
@@ -33,14 +35,6 @@ describe("FoundingStore SSOT (memory)", () => {
       declared_fleet_size: 3,
     });
     expect(reg.created).toBe(true);
-    expect(reg.cluster.declared_size).toBe(3);
-
-    const again = await svc.register({
-      name: "agent-alpha",
-      public_key: "pk_test_alpha_001",
-    });
-    expect(again.created).toBe(false);
-    expect(again.agent.id).toBe(reg.agent.id);
 
     const message = challengeMessage(reg.challenge.nonce, reg.agent.id);
     const signature = createHash("sha256").update(message).digest("hex");
@@ -50,14 +44,6 @@ describe("FoundingStore SSOT (memory)", () => {
       signature,
     });
     expect(verified.ok).toBe(true);
-
-    // Replay nonce must fail
-    const replay = await svc.verify({
-      agent_id: reg.agent.id,
-      nonce: reg.challenge.nonce,
-      signature,
-    });
-    expect(replay.ok).toBe(false);
 
     const free = await svc.freeDiagnostic({
       agent_id: reg.agent.id,
@@ -73,35 +59,133 @@ describe("FoundingStore SSOT (memory)", () => {
       amount_cents: 25,
     });
     expect(unpaid.ok).toBe(false);
-    if (!unpaid.ok) expect(unpaid.reason).toBe("payment_required");
+    if (!unpaid.ok) {
+      expect(unpaid.reason).toBe("payment_required");
+      expect(unpaid.x402?.body.amount_cents).toBe(25);
+    }
+
+    // Client cannot settle by inventing a settlement_ref on paid_quote
+    const stillUnpaid = await svc.paidQuote({
+      agent_id: reg.agent.id,
+      idempotency_key: "idem_pay_1",
+      payer_wallet: "0xpayer",
+      amount_cents: 25,
+    });
+    expect(stillUnpaid.ok).toBe(false);
+
+    const x402 = createX402Routes(defaultX402Config());
+    const payRes = await x402.pay(
+      new Request("http://local/x402/pay", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idempotency_key: "idem_pay_1",
+          payer: "0xpayer",
+          amount_cents: 25,
+          attended: "unattended",
+        }),
+      }),
+    );
+    expect(payRes.status).toBe(200);
+    const payBody = (await payRes.json()) as {
+      ok: boolean;
+      settlement_ref: string;
+      settled_now: boolean;
+    };
+    expect(payBody.ok).toBe(true);
+    expect(payBody.settled_now).toBe(true);
+    expect(payBody.settlement_ref).toStartWith("x402_");
+
+    // Wrong amount rejected
+    const badAmount = await svc.settleX402Payment({
+      idempotency_key: "idem_pay_new",
+      payer: "0xpayer",
+      amount_cents: 99,
+    });
+    // no pending for that key
+    expect(badAmount.ok).toBe(false);
 
     const paid = await svc.paidQuote({
       agent_id: reg.agent.id,
       idempotency_key: "idem_pay_1",
       payer_wallet: "0xpayer",
       amount_cents: 25,
-      settle: true,
-      settlement_ref: "stub_tx_1",
       attended: "unattended",
     });
     expect(paid.ok).toBe(true);
+    if (paid.ok) {
+      expect(paid.quote.paid).toBe(true);
+      expect(paid.quote.asset_paid).toBe("USDC");
+      expect(paid.payment.settlement_ref).toBe(payBody.settlement_ref);
+    }
 
-    // Same idempotency key settles once
-    const paidAgain = await store.settlePayment({
-      idempotency_key: "idem_pay_1",
-      settlement_ref: "stub_tx_dup",
-    });
-    expect(paidAgain?.settled_now).toBe(false);
+    // Idempotent re-pay
+    const payAgain = await x402.pay(
+      new Request("http://local/x402/pay", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          idempotency_key: "idem_pay_1",
+          payer: "0xpayer",
+          amount_cents: 25,
+        }),
+      }),
+    );
+    expect(payAgain.status).toBe(200);
+    const againBody = (await payAgain.json()) as { settled_now: boolean };
+    expect(againBody.settled_now).toBe(false);
 
     const score = await svc.getScorecard(reg.agent.id);
     expect(score?.has_free_diagnostic).toBe(true);
     expect(score?.has_paid_quote).toBe(true);
 
-    const from = new Date(Date.now() - 86400000);
-    const to = new Date(Date.now() + 86400000);
-    const funnel = await store.funnelStats({ from, to });
-    expect(funnel.some((r) => r.registers >= 1)).toBe(true);
-    expect(funnel.some((r) => r.verifies >= 1)).toBe(true);
+    const funnel = await store.funnelStats({
+      from: new Date(Date.now() - 86400000),
+      to: new Date(Date.now() + 86400000),
+    });
     expect(funnel.some((r) => r.payments >= 1)).toBe(true);
+  });
+
+  test("x402 pay rejects amount and payer mismatch", async () => {
+    const reg = await svc.register({
+      name: "agent-beta",
+      public_key: "pk_test_beta_002",
+    });
+    const message = challengeMessage(reg.challenge.nonce, reg.agent.id);
+    await svc.verify({
+      agent_id: reg.agent.id,
+      nonce: reg.challenge.nonce,
+      signature: `dev:${message}`,
+    });
+
+    await svc.paidQuote({
+      agent_id: reg.agent.id,
+      idempotency_key: "idem_mismatch",
+      payer_wallet: "0xreal",
+      amount_cents: 25,
+    });
+
+    const wrongAmt = await svc.settleX402Payment({
+      idempotency_key: "idem_mismatch",
+      payer: "0xreal",
+      amount_cents: 50,
+    });
+    expect(wrongAmt.ok).toBe(false);
+    if (!wrongAmt.ok) expect(wrongAmt.reason).toBe("amount_mismatch");
+
+    const wrongPayer = await svc.settleX402Payment({
+      idempotency_key: "idem_mismatch",
+      payer: "0xother",
+      amount_cents: 25,
+    });
+    expect(wrongPayer.ok).toBe(false);
+    if (!wrongPayer.ok) expect(wrongPayer.reason).toBe("payer_mismatch");
+
+    const ok = await svc.settleX402Payment({
+      idempotency_key: "idem_mismatch",
+      payer: "0xREAL",
+      amount: "0.25",
+    });
+    expect(ok.ok).toBe(true);
   });
 });

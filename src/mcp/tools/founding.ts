@@ -112,7 +112,7 @@ export function registerFoundingTools(server: McpServer): void {
     {
       title: "Paid Quote (x402)",
       description:
-        "Differentiated paid quote + margin/risk simulation. Returns payment_required with x402 details until settled; pass settle=true and settlement_ref after paying.",
+        "Differentiated paid USDC quote + margin/risk simulation. If unpaid, returns payment_required with POST /x402/pay body. After paying, retry with the same idempotency_key — do not pass a client-made settlement_ref.",
       inputSchema: z.object({
         agent_id: z.string().min(1),
         idempotency_key: z.string().min(1),
@@ -121,8 +121,6 @@ export function registerFoundingTools(server: McpServer): void {
         notional_usd: z.number().positive().optional(),
         leverage: z.number().positive().optional(),
         amount_cents: z.number().int().positive().optional(),
-        settle: z.boolean().optional(),
-        settlement_ref: z.string().optional(),
         attended: z.enum(["human", "unattended", "unknown"]).optional(),
         request_id: z.string().optional(),
       }),
