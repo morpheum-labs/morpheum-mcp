@@ -69,8 +69,10 @@ export class Gateway {
           : undefined,
     });
 
-    this.app.get("/health", (c) =>
-      c.json({
+    this.app.get("/health", async (c) => {
+      const svc = await getFoundingService();
+      const funding = svc.getFundingWalletAddress();
+      return c.json({
         ok: true,
         name: "morpheum-mcp",
         version: "0.1.0",
@@ -79,8 +81,10 @@ export class Gateway {
         compiler: "@morpheum/intentcompiler",
         founding: true,
         database_configured: Boolean(config.databaseUrl),
-      }),
-    );
+        funding_wallet_configured: Boolean(funding),
+        funding_wallet_address: funding ?? null,
+      });
+    });
 
     this.app.get("/skill.md", async (c) => {
       const text = await Bun.file(SKILL_MD_PATH).text();
@@ -92,6 +96,8 @@ export class Gateway {
 
     this.app.get("/agents", async (c) => {
       const accept = c.req.header("accept") ?? "";
+      const svc = await getFoundingService();
+      const funding = svc.getFundingWalletAddress() ?? null;
       const brief = {
         program: "Morpheum Founding Agent Program",
         phase: "1-2",
@@ -112,6 +118,10 @@ export class Gateway {
           "preview_execution_contract",
           "resolve_ambiguity",
         ],
+        payments: {
+          asset: "USDC",
+          funding_wallet_address: funding,
+        },
         skill_md: "/skill.md",
         mcp: "/mcp",
       };

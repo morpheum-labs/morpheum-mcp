@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-08-01 — funding_wallet_address as payment payee
+
+- Load `funding_wallet_address` from `deployprivaate/cf.yaml` or `FUNDING_WALLET_ADDRESS`.
+- Expose payee on `payment_required`, `/x402/pay`, `/health`, and `/agents`.
+
 ## 2026-08-01 — x402 pilot settlement wired to SSOT
 
 - `/x402/pay` settles pending `paid_quote` rows in Postgres/memory (USDC cents).

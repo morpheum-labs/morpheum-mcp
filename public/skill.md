@@ -24,6 +24,7 @@ Morpheum **never** requests private keys, seeds, or transactions inside a social
 8. `get_scorecard` — founding-route signals  
 
 Payment asset: **USDC** (pilot amounts in cents, e.g. 25 = $0.25).  
+Payee: `funding_wallet_address` from the gateway (`/agents` or `payment_required.x402.payee`).  
 Settlement is only valid through `/x402/pay` — do not invent a `settlement_ref`.
 
 Optional compiler preview (no submit in campaign mode):  

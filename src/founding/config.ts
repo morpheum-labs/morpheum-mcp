@@ -9,6 +9,8 @@ export interface FoundingDeployConfig {
   port?: number;
   database_url?: string;
   credentials_encryption_key?: string;
+  /** Wallet that receives campaign USDC payments (payee). */
+  funding_wallet_address?: string;
 }
 
 function parseYamlLite(text: string): Record<string, string> {
@@ -42,7 +44,21 @@ export async function loadDeployYaml(
     port: parsed.port ? Number(parsed.port) : undefined,
     database_url: parsed.database_url,
     credentials_encryption_key: parsed.credentials_encryption_key,
+    funding_wallet_address: parsed.funding_wallet_address,
   };
+}
+
+/**
+ * Payee wallet for campaign payments.
+ * FUNDING_WALLET_ADDRESS / MORPHEUM_FUNDING_WALLET_ADDRESS → cf.yaml funding_wallet_address
+ */
+export async function resolveFundingWalletAddress(): Promise<string | undefined> {
+  const fromEnv =
+    process.env.FUNDING_WALLET_ADDRESS?.trim() ||
+    process.env.MORPHEUM_FUNDING_WALLET_ADDRESS?.trim();
+  if (fromEnv) return fromEnv;
+  const yaml = await loadDeployYaml();
+  return yaml.funding_wallet_address?.trim() || undefined;
 }
 
 /**
@@ -63,6 +79,7 @@ export async function resolveFoundingRuntimeConfig(): Promise<{
   host?: string;
   port?: number;
   encryptionKey?: string;
+  fundingWalletAddress?: string;
 }> {
   const yaml = await loadDeployYaml();
   const hostPort = yaml.hostname?.includes(":")
@@ -89,5 +106,6 @@ export async function resolveFoundingRuntimeConfig(): Promise<{
       process.env.CREDENTIALS_ENCRYPTION_KEY?.trim() ||
       process.env.MORPHEUM_CREDENTIALS_ENCRYPTION_KEY?.trim() ||
       yaml.credentials_encryption_key,
+    fundingWalletAddress: await resolveFundingWalletAddress(),
   };
 }

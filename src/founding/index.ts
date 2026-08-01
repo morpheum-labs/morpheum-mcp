@@ -1,4 +1,9 @@
-export { resolveDatabaseUrl, resolveFoundingRuntimeConfig, loadDeployYaml } from "./config.ts";
+export {
+  resolveDatabaseUrl,
+  resolveFundingWalletAddress,
+  resolveFoundingRuntimeConfig,
+  loadDeployYaml,
+} from "./config.ts";
 export { FoundingService, getFoundingService, setFoundingServiceForTests } from "./service.ts";
 export {
   createFoundingStore,

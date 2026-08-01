@@ -30,7 +30,7 @@ There is no public `place_order` and no MCP submit/execution tools in campaign m
 
 **Current scope:** campaign-focused MCP tools + intentcompiler preview path. Founding store uses Postgres when `DATABASE_URL` is set, otherwise in-memory for local tests.
 
-**Payments (USDC pilot):** `paid_quote` creates a pending charge → `POST /x402/pay` with matching `idempotency_key` / `payer` / `amount_cents` settles in SSOT → retry `paid_quote`. Not on-chain yet; `/x402/pay` is the settlement authority for the pilot (not a global route gate).
+**Payments (USDC pilot):** set `funding_wallet_address` in `deployprivaate/cf.yaml` (or `FUNDING_WALLET_ADDRESS` env) — that is the payee. Flow: `paid_quote` → transfer USDC to that address → `POST /x402/pay` with matching `idempotency_key` / `payer` / `amount_cents` → retry `paid_quote`. Pilot settle still writes SSOT via `/x402/pay` (on-chain verify can be added later).
 
 ## Campaign mode (Moltbook Phase 1–2)
 

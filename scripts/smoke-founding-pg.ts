@@ -18,7 +18,10 @@ if (!url) {
 
 const store = new PostgresFoundingStore(url);
 await store.migrate();
-const svc = new FoundingService(store);
+const { resolveFundingWalletAddress } = await import("../src/founding/config.ts");
+const funding = await resolveFundingWalletAddress();
+if (!funding) throw new Error("funding_wallet_address not configured");
+const svc = new FoundingService(store, funding);
 await setFoundingStoreForTests(store);
 setFoundingServiceForTests(svc);
 
@@ -78,6 +81,7 @@ console.error(
     {
       ok: true,
       agent_id: reg.agent.id,
+      funding_wallet_address: funding,
       settlement_ref: payBody.settlement_ref,
       payment_id: paid.payment.id,
       amount_cents: paid.payment.amount_cents,

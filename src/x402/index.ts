@@ -61,11 +61,14 @@ export function createX402Routes(_config: X402Config) {
         );
       }
 
+      const payee = svc.getFundingWalletAddress() ?? null;
       return Response.json({
         ok: true,
         operation: "x402::settle_micropayment",
         asset: "USDC",
         network: result.payment.network,
+        funding_wallet_address: payee,
+        payee,
         idempotency_key: result.payment.idempotency_key,
         amount_cents: result.payment.amount_cents,
         settlement_ref: result.payment.settlement_ref,

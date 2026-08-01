@@ -1,13 +1,25 @@
 import { challengeMessage } from "./ids.ts";
 import { verifyChallengeSignature } from "./crypto.ts";
+import { resolveFundingWalletAddress } from "./config.ts";
 import { getFoundingStore, type FoundingStore } from "./store/index.ts";
 import type { Attribution, RegisterInput } from "./types.ts";
 
 export class FoundingService {
-  constructor(private readonly store: FoundingStore) {}
+  constructor(
+    private readonly store: FoundingStore,
+    private readonly fundingWalletAddress?: string,
+  ) {}
 
   static async create(): Promise<FoundingService> {
-    return new FoundingService(await getFoundingStore());
+    return new FoundingService(
+      await getFoundingStore(),
+      await resolveFundingWalletAddress(),
+    );
+  }
+
+  /** Payee wallet that receives campaign USDC (from env / cf.yaml). */
+  getFundingWalletAddress(): string | undefined {
+    return this.fundingWalletAddress;
   }
 
   register(input: RegisterInput) {
@@ -263,6 +275,16 @@ export class FoundingService {
       payment;
 
     if (current.status !== "settled") {
+      const payee = this.fundingWalletAddress;
+      if (!payee) {
+        return {
+          ok: false as const,
+          reason: "funding_wallet_unconfigured",
+          payment: current,
+          message:
+            "Set funding_wallet_address in deployprivaate/cf.yaml or FUNDING_WALLET_ADDRESS env",
+        };
+      }
       return {
         ok: false as const,
         reason: "payment_required",
@@ -271,14 +293,18 @@ export class FoundingService {
           amount_cents: current.amount_cents,
           asset: "USDC",
           network: current.network,
+          /** Wallet that receives the funds */
+          funding_wallet_address: payee,
+          payee,
           endpoint: "/x402/pay",
           method: "POST",
           body: {
             idempotency_key: current.idempotency_key,
             payer: current.payer_wallet,
             amount_cents: current.amount_cents,
+            funding_wallet_address: payee,
           },
-          next: "POST /x402/pay with body above, then retry paid_quote with the same idempotency_key",
+          next: "Transfer USDC to funding_wallet_address, then POST /x402/pay with body above, then retry paid_quote",
         },
       };
     }

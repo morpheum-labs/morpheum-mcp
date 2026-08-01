@@ -16,7 +16,10 @@ describe("FoundingStore SSOT (memory)", () => {
 
   beforeEach(async () => {
     store = new MemoryFoundingStore();
-    svc = new FoundingService(store);
+    svc = new FoundingService(
+      store,
+      "2AeC3dDeU9zpx7cb42CasaM2PWmvYUScxk76TDxGga51",
+    );
     await setFoundingStoreForTests(store);
     setFoundingServiceForTests(svc);
   });
@@ -62,6 +65,12 @@ describe("FoundingStore SSOT (memory)", () => {
     if (!unpaid.ok) {
       expect(unpaid.reason).toBe("payment_required");
       expect(unpaid.x402?.body.amount_cents).toBe(25);
+      expect(unpaid.x402?.funding_wallet_address).toBe(
+        "2AeC3dDeU9zpx7cb42CasaM2PWmvYUScxk76TDxGga51",
+      );
+      expect(unpaid.x402?.payee).toBe(
+        "2AeC3dDeU9zpx7cb42CasaM2PWmvYUScxk76TDxGga51",
+      );
     }
 
     // Client cannot settle by inventing a settlement_ref on paid_quote
