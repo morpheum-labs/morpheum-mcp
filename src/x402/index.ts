@@ -1,42 +1,14 @@
-import type { MiddlewareHandler } from "hono";
 import {
   type X402Config,
-  hasValidPayment,
-  paymentRequiredResponse,
   recordPayment,
 } from "./config.ts";
-
-/**
- * Gates requests behind x402 when require_payment is enabled.
- * Clients present X-Payment-Session after paying at /x402/pay.
- */
-export function x402Middleware(config: X402Config): MiddlewareHandler {
-  return async (c, next) => {
-    if (!config.require_payment) {
-      await next();
-      return;
-    }
-
-    // Payment endpoint itself must remain reachable
-    if (c.req.path === config.payment_endpoint || c.req.path === "/x402/pay") {
-      await next();
-      return;
-    }
-
-    const sessionId = c.req.header("X-Payment-Session");
-    if (!hasValidPayment(sessionId)) {
-      return paymentRequiredResponse(config);
-    }
-
-    await next();
-  };
-}
 
 export function createX402Routes(config: X402Config) {
   return {
     /**
-     * POST /x402/pay — stub micropayment settlement (off-chain).
+     * POST /x402/pay — stub micropayment settlement for paid_quote.
      * Body: { amount, token?, payer, session_id? }
+     * Campaign mode: not a global gate — founding service settles via store.
      */
     async pay(request: Request): Promise<Response> {
       let body: {
@@ -83,8 +55,8 @@ export function createX402Routes(config: X402Config) {
         session_id,
         amount: body.amount,
         token: body.token ?? config.default_token,
-        header: "X-Payment-Session",
-        note: "Include X-Payment-Session on subsequent gateway requests",
+        settlement_ref: session_id,
+        note: "Pass settlement_ref to paid_quote with settle=true",
       });
     },
   };

@@ -1,0 +1,11 @@
+# Changelog
+
+## 2026-08-01 — Campaign mode trim (Moltbook Phase 1–2)
+
+- Documented campaign keep/defer surface in `README.md`.
+- Removed A2A and DID gateway modules/routes from this stage.
+- Removed MCP tools not needed for the founding campaign: submit/status, positions, balances, preferences, policy limits.
+- Removed trading-agent prompt and trading example resources; kept `skill.md`.
+- Removed Spend Mandate store API from the active surface (schema may remain unused).
+- Dropped global x402 middleware; payment stays endpoint-oriented via `/x402/pay` + `paid_quote`.
+- Kept `@morpheum/intentcompiler` tools: `get_capabilities`, `compile_intent`, `preview_execution_contract`, `resolve_ambiguity`.

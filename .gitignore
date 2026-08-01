@@ -11,3 +11,4 @@ coverage/
 /target
 Cargo.lock
 *.rs.bk
+/deployprivaate

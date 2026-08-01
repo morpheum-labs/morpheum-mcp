@@ -24,29 +24,6 @@ export const ResolveAmbiguityInputSchema = z.object({
     ),
 });
 
-export const SubmitInputSchema = z.object({
-  contract_id: z.string().describe("Unexpired Execution Contract ID from preview"),
-  contract_hash: z
-    .string()
-    .optional()
-    .describe("Optional hash check — must match the previewed contract"),
-  approval: z.object({
-    approved: z.boolean(),
-    approver: z.string().optional().describe("Required when deploy_state is review"),
-    note: z.string().optional(),
-  }),
-  idempotency_key: z
-    .string()
-    .min(8)
-    .describe(
-      "Client-generated idempotency key — duplicate submits return the same execution",
-    ),
-});
-
-export const StatusInputSchema = z.object({
-  execution_id: z.string(),
-});
-
 export function jsonResult(data: unknown) {
   return {
     content: [

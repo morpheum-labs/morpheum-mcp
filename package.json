@@ -10,6 +10,8 @@
     "start": "bun run src/index.ts",
     "start:stdio": "bun run src/index.ts --stdio",
     "start:http": "bun run src/index.ts --http",
+    "migrate": "bun run scripts/migrate.ts",
+    "smoke:founding": "bun run scripts/smoke-founding-pg.ts",
     "typecheck": "bun build ./src/index.ts --outfile=/tmp/morpheum-mcp-check.js --target=bun",
     "test": "bun test"
   },

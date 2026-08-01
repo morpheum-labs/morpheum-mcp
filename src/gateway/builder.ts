@@ -2,18 +2,25 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createMcpHonoApp } from "@modelcontextprotocol/hono";
 import type { Context } from "hono";
 import { createMorpheumServer } from "../mcp/create-server.ts";
-import { buildAgentCard } from "../a2a/index.ts";
-import { buildDidDocument } from "../did/index.ts";
-import { createX402Routes, x402Middleware } from "../x402/index.ts";
+import { createX402Routes } from "../x402/index.ts";
+import { getFoundingService } from "../founding/service.ts";
 import { defaultGatewayConfig, type GatewayConfig } from "./config.ts";
 
 type McpHonoEnv = { Variables: { parsedBody?: unknown } };
+
+const SKILL_MD_PATH = new URL("../../public/skill.md", import.meta.url);
 
 export class GatewayBuilder {
   private config: GatewayConfig = defaultGatewayConfig();
 
   withConfig(partial: Partial<GatewayConfig>): this {
     this.config = defaultGatewayConfig({ ...this.config, ...partial });
+    return this;
+  }
+
+  /** Replace config wholesale (e.g. after loading deploy YAML). */
+  withResolvedConfig(config: GatewayConfig): this {
+    this.config = config;
     return this;
   }
 
@@ -24,11 +31,6 @@ export class GatewayBuilder {
 
   withPort(port: number): this {
     this.config.port = port;
-    return this;
-  }
-
-  withPaymentRequired(required: boolean): this {
-    this.config.x402.require_payment = required;
     return this;
   }
 
@@ -59,7 +61,6 @@ export class Gateway {
       },
     });
 
-    // createMcpHonoApp arms Host/Origin validation for localhost binds
     this.app = createMcpHonoApp({
       host: config.host,
       allowedHosts:
@@ -68,17 +69,78 @@ export class Gateway {
           : undefined,
     });
 
-    this.app.use("*", x402Middleware(config.x402));
-
     this.app.get("/health", (c) =>
       c.json({
         ok: true,
         name: "morpheum-mcp",
         version: "0.1.0",
+        mode: "campaign",
         protocols: config.protocols,
         compiler: "@morpheum/intentcompiler",
+        founding: true,
+        database_configured: Boolean(config.databaseUrl),
       }),
     );
+
+    this.app.get("/skill.md", async (c) => {
+      const text = await Bun.file(SKILL_MD_PATH).text();
+      return c.text(text, 200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Cache-Control": "public, max-age=60",
+      });
+    });
+
+    this.app.get("/agents", async (c) => {
+      const accept = c.req.header("accept") ?? "";
+      const brief = {
+        program: "Morpheum Founding Agent Program",
+        phase: "1-2",
+        mode: "campaign",
+        disclosure:
+          "Education, qualification, and metered utility only. No guaranteed allocation or return.",
+        golden_path: [
+          "register",
+          "verify",
+          "free_diagnostic",
+          "paid_quote",
+          "get_state",
+          "get_scorecard",
+        ],
+        compiler_tools: [
+          "get_capabilities",
+          "compile_intent",
+          "preview_execution_contract",
+          "resolve_ambiguity",
+        ],
+        skill_md: "/skill.md",
+        mcp: "/mcp",
+      };
+      if (accept.includes("application/json")) {
+        return c.json(brief);
+      }
+      const md = [
+        `# ${brief.program}`,
+        "",
+        brief.disclosure,
+        "",
+        `Golden path: ${brief.golden_path.join(" → ")}`,
+        "",
+        `Compiler: ${brief.compiler_tools.join(" → ")}`,
+        "",
+        `- skill: ${brief.skill_md}`,
+        `- mcp: ${brief.mcp}`,
+      ].join("\n");
+      return c.text(md, 200, { "Content-Type": "text/markdown; charset=utf-8" });
+    });
+
+    this.app.get("/internal/funnel", async (c) => {
+      const days = Math.min(Number(c.req.query("days") ?? 7), 90);
+      const to = new Date();
+      const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+      const svc = await getFoundingService();
+      const rows = await svc.funnelStats(from, to);
+      return c.json({ from: from.toISOString(), to: to.toISOString(), rows });
+    });
 
     if (config.protocols.mcp) {
       this.app.all("/mcp", (c: Context<McpHonoEnv>) =>
@@ -86,21 +148,6 @@ export class Gateway {
           parsedBody: c.get("parsedBody"),
         }),
       );
-    }
-
-    if (config.protocols.a2a) {
-      this.app.get("/a2a", (c) => {
-        const base = config.publicBaseUrl ?? c.req.url.replace(/\/a2a.*/, "");
-        return c.json(buildAgentCard(base));
-      });
-    }
-
-    if (config.protocols.did) {
-      this.app.get("/did/:agentId", (c) => {
-        const agentId = c.req.param("agentId");
-        const base = config.publicBaseUrl ?? new URL(c.req.url).origin;
-        return c.json(buildDidDocument(agentId, base));
-      });
     }
 
     if (config.protocols.x402) {
@@ -126,20 +173,11 @@ export class Gateway {
     console.error(
       `[morpheum] MCP:  http://${this.config.host}:${this.config.port}/mcp`,
     );
-    console.error(`[morpheum] compiler: @morpheum/intentcompiler`);
-    if (this.config.protocols.a2a) {
-      console.error(
-        `[morpheum] A2A:  http://${this.config.host}:${this.config.port}/a2a`,
-      );
-    }
-    if (this.config.protocols.did) {
-      console.error(
-        `[morpheum] DID:  http://${this.config.host}:${this.config.port}/did/${this.config.agentId}`,
-      );
-    }
+    console.error(`[morpheum] skill: http://${this.config.host}:${this.config.port}/skill.md`);
+    console.error(`[morpheum] compiler: @morpheum/intentcompiler (campaign mode)`);
     if (this.config.protocols.x402) {
       console.error(
-        `[morpheum] x402: http://${this.config.host}:${this.config.port}/x402/pay (require_payment=${this.config.x402.require_payment})`,
+        `[morpheum] x402: http://${this.config.host}:${this.config.port}/x402/pay`,
       );
     }
 
@@ -151,6 +189,10 @@ export class Gateway {
   }
 }
 
-export function createGateway(overrides?: Partial<GatewayConfig>): Gateway {
-  return new GatewayBuilder().withConfig(overrides ?? {}).build();
+export function createGateway(
+  overrides?: Partial<GatewayConfig>,
+  deploy?: import("../founding/config.ts").FoundingDeployConfig,
+): Gateway {
+  const config = defaultGatewayConfig(overrides ?? {}, deploy ?? {});
+  return new GatewayBuilder().withResolvedConfig(config).build();
 }
